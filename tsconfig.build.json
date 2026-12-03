@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/contracts" },
+    { "path": "./packages/database" },
+    { "path": "./packages/kafka" },
+    { "path": "./apps/api" },
+    { "path": "./apps/fetch-worker" },
+    { "path": "./apps/persistence-worker" },
+    { "path": "./apps/notification-worker" },
+    { "path": "./apps/scheduler" },
+    { "path": "./apps/outbox-relay" }
+  ]
+}

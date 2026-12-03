@@ -1,0 +1,26 @@
+{
+  "name": "@pricepulse/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx --conditions=development migrations/cli.ts"
+  },
+  "dependencies": {
+    "@pricepulse/contracts": "*",
+    "@pricepulse/shared": "*",
+    "mysql2": "^3.26.1",
+    "zod": "^3.25.76"
+  }
+}

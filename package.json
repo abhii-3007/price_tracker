@@ -1,0 +1,49 @@
+{
+  "name": "pricepulse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PricePulse: Live E-Commerce Price Tracker and Notification System for Amazon India and Flipkart",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/shared",
+    "packages/contracts",
+    "packages/database",
+    "packages/kafka",
+    "apps/api",
+    "apps/fetch-worker",
+    "apps/persistence-worker",
+    "apps/notification-worker",
+    "apps/scheduler",
+    "apps/outbox-relay",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently --names \"web,api,fetch,persist,notify,sched,outbox\" --prefix-colors \"cyan,green,yellow,magenta,blue,white,gray\" \"npm run dev --workspace=@pricepulse/web\" \"npm run dev --workspace=@pricepulse/api\" \"npm run dev --workspace=@pricepulse/fetch-worker\" \"npm run dev --workspace=@pricepulse/persistence-worker\" \"npm run dev --workspace=@pricepulse/notification-worker\" \"npm run dev --workspace=@pricepulse/scheduler\" \"npm run dev --workspace=@pricepulse/outbox-relay\"",
+    "build": "tsc -b tsconfig.build.json && npm run build --workspace=@pricepulse/web",
+    "typecheck": "tsc -b tsconfig.build.json && npm run typecheck --workspace=@pricepulse/web",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run tests/unit tests/security",
+    "test:integration": "vitest run tests/integration",
+    "test:e2e": "vitest run tests/e2e",
+    "db:migrate": "npm run db:migrate --workspace=@pricepulse/database",
+    "infra:up": "docker compose -f docker-compose.yml up -d mysql kafka kafka-init",
+    "infra:down": "docker compose -f docker-compose.yml down"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "@pricepulse/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "dev": "tsx --conditions=development watch src/server.ts",
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@pricepulse/contracts": "*",
+    "@pricepulse/database": "*",
+    "@pricepulse/kafka": "*",
+    "@pricepulse/shared": "*",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "nodemailer": "^10.6.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/nodemailer": "^8.0.2"
+  }
+}

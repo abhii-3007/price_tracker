@@ -35,6 +35,7 @@ PricePulse is an event-driven, decoupled price-monitoring and alerting platform 
 ```
 
 ### Design Principles
+
 1. **Untrusted Content Isolation:** HTML fetching and Playwright browser execution run solely in `apps/worker`, never inside `apps/api` or `apps/notifier`.
 2. **Database as Source of Truth, Kafka as Event Backbone:** State transitions persist in MySQL 8.4 LTS first; Kafka propagates events with explicit `eventId` keys and transactional consumer idempotency.
 3. **Honest Provenance:** Every price check records exact extraction method (`cheerio` or `playwright`) and outcome (`live`, `blocked`, `rate_limited`, `unavailable`, `error`). Mock/test data never enters production state.
@@ -44,7 +45,7 @@ PricePulse is an event-driven, decoupled price-monitoring and alerting platform 
 
 ## 2. Repository Layout (Monorepo)
 
-Managed via **npm workspaces** with a single committed `package-lock.json` and shared TypeScript project references:
+Managed via **npm workspaces** with a single committed `package-lock.json` and TypeScript project references:
 
 ```text
 price_tracker/
@@ -52,51 +53,30 @@ price_tracker/
 ├── PROJECT_STATUS.md               # Phase progress, ADRs, verified status
 ├── docs/
 │   └── ARCHITECTURE.md             # This architecture specification
-├── package.json                    # Root workspace scripts & engines (>=22.0.0)
+├── package.json                    # Root workspace scripts & engines (>=22.22.0)
 ├── package-lock.json               # Pinned dependency lockfile
 ├── tsconfig.base.json              # Shared strict TypeScript compiler options
+├── tsconfig.build.json             # Project references build graph
 ├── eslint.config.mjs               # Shared flat ESLint config
+├── vitest.config.ts                # Unit, security, integration, e2e test runner
 ├── .env.example                    # Non-secret environment template
-├── compose.yaml                    # Local/prod-like MySQL 8.4, Kafka KRaft, & apps
+├── docker-compose.yml              # MySQL 8.4 LTS & Apache Kafka (KRaft mode)
 ├── packages/
-│   └── shared/                     # Strict domain types, Zod schemas, money & URL utils
-│       ├── src/
-│       │   ├── money.ts            # Paise <-> INR formatting, bps drop math
-│       │   ├── marketplace.ts      # Amazon.in / Flipkart URL canonicalizer & SSRF guard
-│       │   ├── schemas/            # Zod schemas (HTTP, Kafka events, env, extraction)
-│       │   ├── logger.ts           # Pino structured logger with secret redaction
-│       │   └── errors.ts           # Typed operational error hierarchy
-│       └── test/
+│   ├── shared/                     # config/, errors/, logger/, security/, utils/
+│   ├── contracts/                  # events/, schemas/, types/
+│   ├── database/                   # migrations/, repositories/, pool & tx helpers
+│   └── kafka/                      # topics/, producers/, consumers/
 ├── apps/
-│   ├── api/                        # Express 5 REST API + SSE hub + SQL migrations
-│   │   ├── migrations/             # Ordered SQL migration scripts (001_init.sql, ...)
-│   │   └── src/
-│   │       ├── config/             # Zod-validated runtime configuration
-│   │       ├── db/                 # mysql2/promise pool, query helpers, repositories
-│   │       ├── kafka/              # Producer & SSE-bridge consumer
-│   │       ├── middleware/         # Helmet, CORS, rate-limit, Zod validator, error handler
-│   │       ├── routes/             # /health, /products, /alerts, /notifications, /events
-│   │       └── sse/                # Active SSE client registry & heartbeat manager
-│   ├── worker/                     # Scheduled & on-demand extraction engine
-│   │   └── src/
-│   │       ├── compliance/         # robots.txt cache, per-domain token bucket, block detector
-│   │       ├── extractors/         # Amazon India & Flipkart Cheerio + Playwright parsers
-│   │       ├── scheduler/          # Due-product poller with jitter & backoff
-│   │       └── consumer/           # Idempotent scrape.requested consumer
-│   ├── notifier/                   # Alert evaluator & Telegram/SMTP dispatcher
-│   │   └── src/
-│   │       ├── evaluator/          # below_price, percent_drop, back_in_stock + cooldown
-│   │       ├── channels/           # Telegram Bot API client & Nodemailer SMTP transport
-│   │       └── consumer/           # Transactional Kafka consumer + DLQ publisher
+│   ├── api/                        # Express 5 REST API (controllers, routes, middleware, services)
+│   ├── fetch-worker/               # Extraction consumer, rate-limiter, SSRF & block guards
+│   ├── persistence-worker/         # Idempotent snapshot persistence & price.updated outbox writer
+│   ├── notification-worker/        # Alert rule evaluator + Telegram/SMTP dispatcher
+│   ├── scheduler/                  # Periodic due-product poller via transactional outbox
+│   ├── outbox-relay/               # Outbox table -> Kafka publisher
 │   └── web/                        # React + Vite + TS + Tailwind + Motion + Recharts
-│       └── src/
-│           ├── api/                # Typed fetch client + EventSource SSE manager
-│           ├── components/         # Watchlist cards, Recharts history chart, Modals, Logs
-│           ├── hooks/              # usePriceStream, useProducts, useReducedMotion
-│           └── utils/              # Client-side paise formatting (INR ₹)
-└── .github/
-    └── workflows/
-        └── ci.yml                  # Lint, typecheck, test, build on Node 22 LTS & 24 LTS
+├── infrastructure/                 # docker/, nginx/, kafka/, monitoring/
+├── tests/                          # unit/, integration/, e2e/, fixtures/, security/
+└── .github/workflows/ci.yml        # Node 22 LTS & 24 LTS CI verification
 ```
 
 ---
@@ -175,13 +155,15 @@ All tables use `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 Running Apache Kafka in single-node KRaft mode (`KAFKA_PROCESS_ROLES=broker,controller`, zero ZooKeeper).
 
 ### Topics & Partition Keys
-| Topic | Partitions | Key | Producer | Consumers | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| `pricepulse.scrape.requested` | 3 | `productId` | `api` | `worker` | Immediate/manual price refresh requests |
-| `pricepulse.price.updated` | 3 | `productId` | `worker` | `notifier`, `api-sse` | Emitted when a check produces a new snapshot or status transition |
-| `pricepulse.alerts.dlq` | 1 | `eventId` | `worker`, `notifier` | Ops/Audit | Poison messages after bounded retries |
+
+| Topic                         | Partitions | Key         | Producer             | Consumers             | Purpose                                                           |
+| ----------------------------- | ---------- | ----------- | -------------------- | --------------------- | ----------------------------------------------------------------- |
+| `pricepulse.scrape.requested` | 3          | `productId` | `api`                | `worker`              | Immediate/manual price refresh requests                           |
+| `pricepulse.price.updated`    | 3          | `productId` | `worker`             | `notifier`, `api-sse` | Emitted when a check produces a new snapshot or status transition |
+| `pricepulse.alerts.dlq`       | 1          | `eventId`   | `worker`, `notifier` | Ops/Audit             | Poison messages after bounded retries                             |
 
 ### Idempotency & Crash-Recovery Protocol
+
 1. Every Kafka message carries a Zod-validated JSON envelope: `{ eventId, eventType, version: 1, occurredAt, correlationId, payload }`.
 2. Consumers disable auto-commit (`autoCommit: false`).
 3. Inside a MySQL transaction (`BEGIN`):
@@ -224,7 +206,7 @@ Running Apache Kafka in single-node KRaft mode (`KAFKA_PROCESS_ROLES=broker,cont
   - `GET /alerts` / `POST /alerts` / `PATCH /alerts/:id` / `DELETE /alerts/:id` — Manage price alert rules.
   - `GET /deliveries` — Notification audit trail (`sent` / `failed` / `pending`).
   - `POST /notifications/test` — Sends a real verification message to a configured Telegram chat ID or email address (never fakes success when unconfigured).
-  - `GET /events/stream` — Server-Sent Events (`text/event-stream`) with 20s `:heartbeat` comments, `retry: 3000`, and real-time `price.updated` / `scrape.status` / `notification.sent` events pushed from the Kafka `api-sse` consumer.
+  - `GET /events/stream` — Server-Sent Events (`text/event-stream`) with 20s `:heartbeat` comments, `retry: 3000`, and real-time `price.updated` / `alert.triggered` events pushed from the Kafka `api-sse` consumer.
 
 ---
 

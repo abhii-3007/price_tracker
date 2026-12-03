@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./dist"
+  },
+  "references": [{ "path": "../shared" }, { "path": "../contracts" }],
+  "include": ["index.ts", "config.ts", "topics/**/*.ts", "producers/**/*.ts", "consumers/**/*.ts"],
+  "exclude": ["dist", "node_modules"]
+}
